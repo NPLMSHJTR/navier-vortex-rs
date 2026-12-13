@@ -1,0 +1,23 @@
+[package]
+name = "navier-vortex-rs"
+version = "1.0.0"
+edition = "2021"
+authors = ["NPLMSHJTR"]
+description = "Zero-dependency pure-Rust 2D incompressible Navier-Stokes CFD wind tunnel (Karman vortex street, NACA airfoil lift/stall, vorticity confinement, SOR pressure projection) compiled to WebAssembly and native CLI."
+license = "MIT"
+repository = "https://github.com/NPLMSHJTR/navier-vortex-rs"
+homepage = "https://nplmshjtr.github.io/navier-vortex-rs/"
+
+[lib]
+name = "navier_vortex"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "navier-vortex"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"

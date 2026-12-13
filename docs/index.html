@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>navier-vortex-rs — 纯 Rust 不可压缩 Navier–Stokes 流体风洞实验室</title>
+  <meta name="description" content="Pure-Rust 2D incompressible Navier-Stokes CFD wind tunnel compiled to WebAssembly: Karman vortex street, NACA 2415 airfoil lift & stall, vorticity confinement, SOR pressure projection, and interactive obstacle sculpting." />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="cfd-badge" aria-hidden="true">CFD</div>
+      <div>
+        <h1>navier-vortex-rs <span class="rust-pill">Rust → WASM</span></h1>
+        <p class="subtitle">纯 Rust 2D 不可压缩 Navier–Stokes 求解器 · 卡门涡街 · NACA 2415 机翼升力与失速风洞</p>
+      </div>
+    </div>
+
+    <div class="telemetry-strip">
+      <div class="tele-pill">
+        <span class="tele-label">散度 max |∇·u|</span>
+        <span id="tele-div" class="tele-val mono">—</span>
+      </div>
+      <div class="tele-pill">
+        <span class="tele-label">升力 Lift / 阻力 Drag</span>
+        <span id="tele-aero" class="tele-val mono">0.0 / 0.0</span>
+      </div>
+      <div class="tele-pill">
+        <span class="tele-label">最大涡量 |ω| · 耗时</span>
+        <span id="tele-perf" class="tele-val mono">Loading .wasm…</span>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="pause-btn" class="btn btn-primary" type="button">⏸ 暂停</button>
+      <button id="reset-btn" class="btn" type="button">↺ 重置流场</button>
+      <button id="snap-btn" class="btn" type="button">📸 导出 PNG</button>
+      <a class="btn btn-ghost" href="https://github.com/NPLMSHJTR/navier-vortex-rs/releases" target="_blank" rel="noopener">原生 CLI 下载 ↗</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="stage-col">
+      <div class="tunnel-frame">
+        <canvas id="cfd-canvas" width="240" height="120" aria-label="Rust WebAssembly Navier-Stokes 流体风洞"></canvas>
+        <div class="tunnel-hint">
+          左键拖拽搅动流体并注入染色涡流 · 切换「绘制障碍物」可直接手绘挡板/导流翼 · 右键擦除障碍物
+        </div>
+      </div>
+
+      <div class="scenario-bar" id="scenario-bar"></div>
+
+      <div class="note-card">
+        <div class="note-head">
+          <strong id="note-title">不可压缩 Navier–Stokes 方程 + 涡量约束</strong>
+          <code class="formula-chip">∂u/∂t + (u·∇)u = −∇p/ρ + ν∇²u + ε(N×ω) · ∇·u = 0</code>
+        </div>
+        <p id="note-body">
+          纯 Rust WASM 引擎每帧在 240×120 网格上执行半拉格朗日平流、涡量约束增强与 SOR 泊松压强投影（强制 ∇·u = 0），并在障碍物表面实时积分压强分布计算升力 Lift 与阻力 Drag。切换到「NACA 2415 机翼风洞」并调节迎角，即可亲眼看到升力攀升与大迎角涡脱落失速！
+        </p>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>物理可视化场 (Rust 实时着色)</h2>
+          <span class="badge">5 种模态</span>
+        </div>
+        <div class="viz-grid" id="viz-bar">
+          <button class="pill-btn active" data-viz="0" type="button">🌈 双色烟雾</button>
+          <button class="pill-btn" data-viz="1" type="button">🌀 涡量旋度 ω</button>
+          <button class="pill-btn" data-viz="2" type="button">🔥 压强场 p</button>
+          <button class="pill-btn" data-viz="3" type="button">⚡ 流速模 |u|</button>
+          <button class="pill-btn" data-viz="4" type="button">🔬 纹影光学</button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>风洞气动与流体参数</h2>
+          <span class="badge mono">28,800 cells</span>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-aoa">NACA 机翼迎角 (AoA)</label>
+            <span id="val-aoa" class="mono">12°</span>
+          </div>
+          <input id="ctrl-aoa" type="range" min="-25" max="32" step="1" value="12" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-speed">来流风速 U₀</label>
+            <span id="val-speed" class="mono">1.55</span>
+          </div>
+          <input id="ctrl-speed" type="range" min="0.4" max="2.6" step="0.05" value="1.55" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-vort">涡量约束强度 ε</label>
+            <span id="val-vort" class="mono">0.22</span>
+          </div>
+          <input id="ctrl-vort" type="range" min="0.0" max="0.6" step="0.02" value="0.22" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-iters">SOR 泊松投影迭代</label>
+            <span id="val-iters" class="mono">20 次</span>
+          </div>
+          <input id="ctrl-iters" type="range" min="8" max="40" step="2" value="20" />
+        </div>
+
+        <div class="panel-header" style="margin-top: 12px;">
+          <h2>交互画笔工具</h2>
+        </div>
+        <div class="tool-row">
+          <button id="tool-stir" class="pill-btn active" type="button">💨 搅动流体/染料</button>
+          <button id="tool-solid" class="pill-btn" type="button">🧱 绘制障碍物</button>
+          <button id="tool-erase" class="pill-btn" type="button">🧹 擦除障碍物</button>
+        </div>
+
+        <div class="slider-group" style="margin-top: 10px; margin-bottom: 0;">
+          <div class="slider-row">
+            <label for="ctrl-brush">画笔半径</label>
+            <span id="val-brush" class="mono">6 px</span>
+          </div>
+          <input id="ctrl-brush" type="range" min="3" max="16" step="1" value="6" />
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>实时升力/阻力波形记录</h2>
+          <span class="badge mono">Surface ∫ p·n dS</span>
+        </div>
+        <canvas id="aero-chart" width="320" height="112"></canvas>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
